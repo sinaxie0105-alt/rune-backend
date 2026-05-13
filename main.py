@@ -10,9 +10,14 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 import httpx
 
+from fastapi.staticfiles import StaticFiles
+
 load_dotenv()
 
 app = FastAPI(title="Rune AI Backend", version="0.1.0")
+
+# 静态壁纸文件
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 app.add_middleware(
     CORSMiddleware,
