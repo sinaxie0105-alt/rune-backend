@@ -1,0 +1,188 @@
+"""
+如尼符文 AI 解读后端
+FastAPI + DeepSeek
+"""
+import os
+from datetime import date
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from dotenv import load_dotenv
+import httpx
+
+load_dotenv()
+
+app = FastAPI(title="Rune AI Backend", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
+DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
+DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
+
+
+# ─── 数据模型 ────────────────────────────────────────
+
+class InterpretRequest(BaseModel):
+    rune_id: int
+    rune_name: str          # 中文名
+    symbol: str             # 符文符号 Unicode
+    name_en: str            # 英文名
+    is_reversed: bool = False
+    date_str: str = ""      # "2026-05-13"
+    context: str = "daily"  # daily | divination_past | divination_present | divination_future
+    keywords: list[str] = []
+    element: str = ""
+    deity: str = ""
+
+
+class InterpretResponse(BaseModel):
+    interpretation: str
+    rune_name: str
+    symbol: str
+    is_reversed: bool
+    date_str: str
+    model: str
+
+
+# ─── Prompt 模板 ─────────────────────────────────────
+
+DAILY_PROMPT = """你是北欧如尼符文的大师，精通 Elder Futhark 24 符文的解读。请以玄学大师的口吻，为今日的符文撰写一段日运解读。
+
+今日日期：{date_str}
+符文：{rune_name} ({name_en}) {symbol}
+正逆位：{orientation}
+关键词：{keywords}
+元素：{element}  守护神：{deity}
+
+要求：
+1. 200字左右，语言优美、神秘但不浮夸
+2. 结合今日日期和季节氛围
+3. 给出具体的行动建议或提醒
+4. 如果逆位，语气是温和的警示而非恐吓
+5. 纯文本，不用 markdown
+
+请直接输出解读内容："""
+
+
+DIVINATION_PROMPT = """你是北欧如尼符文的大师。请为一次符文占卜中的单枚符文撰写解读。
+
+占卜位置：{position}
+符文：{rune_name} ({name_en}) {symbol}
+正逆位：{orientation}
+关键词：{keywords}
+元素：{element}  守护神：{deity}
+
+要求：
+1. 150字左右
+2. 结合这个位置（{position}）的含义来解读
+3. 语言神秘优雅，有洞察力
+4. 纯文本，不用 markdown
+
+请直接输出解读内容："""
+
+
+# ─── API ─────────────────────────────────────────────
+
+@app.get("/")
+def root():
+    return {"service": "Rune AI Backend", "status": "ok"}
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "model": DEEPSEEK_MODEL,
+        "key_configured": bool(DEEPSEEK_API_KEY and DEEPSEEK_API_KEY != "sk-your-key-here"),
+    }
+
+
+@app.post("/api/interpret", response_model=InterpretResponse)
+async def interpret(req: InterpretRequest):
+    if not DEEPSEEK_API_KEY or DEEPSEEK_API_KEY == "sk-your-key-here":
+        raise HTTPException(status_code=503, detail="DeepSeek API Key 未配置")
+
+    orientation = "逆位（能量向内/受阻）" if req.is_reversed else "正位（能量向外/通畅）"
+    date_str = req.date_str or date.today().isoformat()
+    keywords_str = "、".join(req.keywords) if req.keywords else "无特定"
+
+    if req.context.startswith("divination"):
+        positions = {
+            "divination_past": "过去（根源与影响）",
+            "divination_present": "现在（当前状态）",
+            "divination_future": "未来（趋势与可能）",
+        }
+        position = positions.get(req.context, "未知位置")
+        prompt = DIVINATION_PROMPT.format(
+            position=position,
+            rune_name=req.rune_name,
+            name_en=req.name_en,
+            symbol=req.symbol,
+            orientation=orientation,
+            keywords=keywords_str,
+            element=req.element,
+            deity=req.deity,
+        )
+    else:
+        prompt = DAILY_PROMPT.format(
+            date_str=date_str,
+            rune_name=req.rune_name,
+            name_en=req.name_en,
+            symbol=req.symbol,
+            orientation=orientation,
+            keywords=keywords_str,
+            element=req.element,
+            deity=req.deity,
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{DEEPSEEK_BASE_URL}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": DEEPSEEK_MODEL,
+                    "messages": [
+                        {"role": "system", "content": "你是北欧如尼符文大师，解读风格神秘、优雅、有洞察力。"},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": 0.85,
+                    "max_tokens": 500,
+                },
+            )
+
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"DeepSeek API 错误: {resp.text[:200]}")
+
+        data = resp.json()
+        content = data["choices"][0]["message"]["content"].strip()
+
+        return InterpretResponse(
+            interpretation=content,
+            rune_name=req.rune_name,
+            symbol=req.symbol,
+            is_reversed=req.is_reversed,
+            date_str=date_str,
+            model=DEEPSEEK_MODEL,
+        )
+
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="DeepSeek API 超时")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── 启动 ────────────────────────────────────────────
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
