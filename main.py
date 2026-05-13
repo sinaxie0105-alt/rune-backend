@@ -54,6 +54,14 @@ class InterpretResponse(BaseModel):
     date_str: str
     model: str
 
+class ComprehensiveRequest(BaseModel):
+    question: str = ""
+    spread: list[dict] = []  # [{"position":"自身天赋","rune_name":"菲胡","symbol":"ᚠ","is_reversed":false,"interpretation":"..."}]
+
+class ComprehensiveResponse(BaseModel):
+    comprehensive: str
+    model: str
+
 
 # ─── Prompt 模板 ─────────────────────────────────────
 
@@ -77,7 +85,7 @@ DAILY_PROMPT = """你是北欧如尼符文的文化研究者，精通 Elder Futh
 
 请直接输出内容："""
 
-DIVINATION_PROMPT = """你是北欧如尼符文的文化研究者。请为一次符文探索中的单枚符文撰写解读。
+DIVINATION_PROMPT = """你是北欧如尼符文的文化研究者。请为一次符文探索中的单枚符文撰写针对性解读。
 
 探索位置：{position}
 符文：{rune_name} ({name_en}) {symbol}
@@ -86,13 +94,30 @@ DIVINATION_PROMPT = """你是北欧如尼符文的文化研究者。请为一次
 元素：{element}  守护神：{deity}
 
 要求：
-1. 150字左右
-2. 结合这个位置（{position}）的含义来解读
-3. 语言温暖有深度，给出思考方向
+1. 120字左右，语言温暖有深度
+2. 紧扣「{position}」这个具体含义进行解读，而非泛泛而谈符文本身
+3. 正位时给出积极方向，逆位时温和提示需注意之处
 4. 纯文本，不用 markdown
 5. 避免使用"命运""注定""预言""能量""魔法""神力""占卜"等词汇
 
 请直接输出解读内容："""
+
+COMPREHENSIVE_PROMPT = """你是北欧如尼符文的文化研究者。以下是用户一次完整的符文探索结果，请给出综合分析与建议。
+
+用户问题：{question}
+
+各位置符文解读：
+{spread_text}
+
+要求：
+1. 200字左右
+2. 先简要总结各符文之间的关联与呼应
+3. 再针对用户的问题给出2-3条具体可行的建议
+4. 语言温暖平实，有洞察力但不故弄玄虚
+5. 纯文本，不用 markdown
+6. 避免使用"命运""注定""预言""能量""魔法""神力""占卜"等词汇
+
+请直接输出综合解读："""
 
 
 # ─── API ─────────────────────────────────────────────
@@ -223,6 +248,63 @@ async def interpret(req: InterpretRequest):
             symbol=req.symbol,
             is_reversed=req.is_reversed,
             date_str=date_str,
+            model=DEEPSEEK_MODEL,
+        )
+
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="DeepSeek API 超时")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/comprehensive", response_model=ComprehensiveResponse)
+async def comprehensive(req: ComprehensiveRequest):
+    if not DEEPSEEK_API_KEY or DEEPSEEK_API_KEY == "***":
+        raise HTTPException(status_code=503, detail="DeepSeek API Key 未配置")
+
+    # Build spread text
+    spread_lines = []
+    for item in req.spread:
+        pos = item.get("position", "")
+        name = item.get("rune_name", "")
+        symbol = item.get("symbol", "")
+        rev = "逆位" if item.get("is_reversed") else "正位"
+        interp = item.get("interpretation", "")
+        spread_lines.append(f"【{pos}】{symbol} {name} ({rev})：{interp}")
+
+    spread_text = "\n".join(spread_lines)
+    prompt = COMPREHENSIVE_PROMPT.format(
+        question=req.question or "（用户未写具体问题）",
+        spread_text=spread_text,
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            resp = await client.post(
+                f"{DEEPSEEK_BASE_URL}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": DEEPSEEK_MODEL,
+                    "messages": [
+                        {"role": "system", "content": "你是北欧符文文化研究者，擅长综合分析与生活建议。避免使用命运、预言、魔法等词汇。"},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": 0.85,
+                    "max_tokens": 600,
+                },
+            )
+
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"DeepSeek API 错误: {resp.text[:200]}")
+
+        data = resp.json()
+        content = data["choices"][0]["message"]["content"].strip()
+
+        return ComprehensiveResponse(
+            comprehensive=content,
             model=DEEPSEEK_MODEL,
         )
 
