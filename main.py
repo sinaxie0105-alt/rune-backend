@@ -114,9 +114,22 @@ async def interpret(req: InterpretRequest):
 
     if req.context.startswith("divination"):
         positions = {
+            # 三符文阵
             "divination_past": "过去（根源与影响）",
             "divination_present": "现在（当前状态）",
             "divination_future": "未来（趋势与可能）",
+            # 五符文阵
+            "divination_event": "当前事件",
+            "divination_influence": "事件带来的影响",
+            "divination_factor": "事件的关键因素",
+            "divination_outcome": "事件的最终结果",
+            "divination_guidance": "符文给予的指引",
+            # 二选一陣
+            "divination_situation": "当前的两难局面",
+            "divination_choice_a": "选择方案A",
+            "divination_result_a": "选择A的可能结果",
+            "divination_choice_b": "选择方案B",
+            "divination_result_b": "选择B的可能结果",
         }
         position = positions.get(req.context, "未知位置")
         prompt = DIVINATION_PROMPT.format(
