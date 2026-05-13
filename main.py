@@ -57,7 +57,7 @@ class InterpretResponse(BaseModel):
 
 # ─── Prompt 模板 ─────────────────────────────────────
 
-DAILY_PROMPT = """你是北欧如尼符文的大师，精通 Elder Futhark 24 符文的解读。请以玄学大师的口吻，为今日的符文撰写一段日运解读。
+DAILY_PROMPT = """你是北欧如尼符文的文化研究者，精通 Elder Futhark 24 符文的解读。请以温和平实的口吻，为今日的符文撰写一段生活启发。
 
 今日日期：{date_str}
 符文：{rune_name} ({name_en}) {symbol}
@@ -73,11 +73,13 @@ DAILY_PROMPT = """你是北欧如尼符文的大师，精通 Elder Futhark 24 �
 5. 纯文本，不用 markdown
 
 请直接输出解读内容："""
+6. 避免使用"命运""注定""预言""能量场""宇宙能量""魔法""神力"等词汇
 
+请直接输出内容："""
 
-DIVINATION_PROMPT = """你是北欧如尼符文的大师。请为一次符文占卜中的单枚符文撰写解读。
+DIVINATION_PROMPT = """你是北欧如尼符文的文化研究者。请为一次符文探索中的单枚符文撰写解读。
 
-占卜位置：{position}
+探索位置：{position}
 符文：{rune_name} ({name_en}) {symbol}
 正逆位：{orientation}
 关键词：{keywords}
@@ -86,8 +88,9 @@ DIVINATION_PROMPT = """你是北欧如尼符文的大师。请为一次符文占
 要求：
 1. 150字左右
 2. 结合这个位置（{position}）的含义来解读
-3. 语言神秘优雅，有洞察力
+3. 语言温暖有深度，给出思考方向
 4. 纯文本，不用 markdown
+5. 避免使用"命运""注定""预言""能量""魔法""神力""占卜"等词汇
 
 请直接输出解读内容："""
 
@@ -200,7 +203,7 @@ async def interpret(req: InterpretRequest):
                 json={
                     "model": DEEPSEEK_MODEL,
                     "messages": [
-                        {"role": "system", "content": "你是北欧如尼符文大师，解读风格神秘、优雅、有洞察力。"},
+                        {"role": "system", "content": "你是北欧符文文化研究者，解读风格温暖、平实、有思考深度。避免使用命运、预言、魔法等词汇。"},
                         {"role": "user", "content": prompt},
                     ],
                     "temperature": 0.85,
