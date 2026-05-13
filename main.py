@@ -130,6 +130,36 @@ async def interpret(req: InterpretRequest):
             "divination_result_a": "选择A的可能结果",
             "divination_choice_b": "选择方案B",
             "divination_result_b": "选择B的可能结果",
+            # 奥丁九符文阵
+            "divination_hidden_past": "隐藏的过去影响",
+            "divination_attitude_past": "你对过去的态度",
+            "divination_hidden_present": "隐藏的现在影响",
+            "divination_attitude_present": "你对现在的态度",
+            "divination_obstacle": "隐藏的障碍与延迟",
+            "divination_response": "你对结果的回应",
+            "divination_power_past": "克服过去所需力量",
+            "divination_power_present": "克服现在所需力量",
+            "divination_power_outcome": "面对结果所需力量",
+            # 九宫抉择阵（盖娅Uni课程）
+            "divination_self_state": "自身目前状态",
+            "divination_environment": "所处环境",
+            "divination_challenge": "面临挑战",
+            "divination_talent": "自身天赋",
+            "divination_howto": "如何发挥与应对",
+            "divination_crossover": "跨越现状",
+            "divination_maintain": "维持现状",
+            "divination_after_cross": "跨越后的状况",
+            "divination_after_maintain": "维持后的状况",
+            # 九宫关系阵（盖娅Uni课程）
+            "divination_self_mind": "当事人的心态",
+            "divination_impact_self": "对当事人的影响",
+            "divination_other_mind": "对方的心态",
+            "divination_impact_other": "对对方的影响",
+            "divination_barrier": "面对的障碍与挑战",
+            "divination_self_view": "当事人对障碍的观点",
+            "divination_other_view": "对方对障碍的观点",
+            "divination_final_outcome": "最终结果",
+            "divination_divine_view": "神性观点（底牌）",
         }
         position = positions.get(req.context, "未知位置")
         prompt = DIVINATION_PROMPT.format(
