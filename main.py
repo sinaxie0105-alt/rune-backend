@@ -40,10 +40,11 @@ class InterpretRequest(BaseModel):
     name_en: str            # 英文名
     is_reversed: bool = False
     date_str: str = ""      # "2026-05-13"
-    context: str = "daily"  # daily | divination_past | divination_present | divination_future
+    context: str = "daily"  # daily | divination_* | personal_rune
     keywords: list[str] = []
     element: str = ""
     deity: str = ""
+    extra: str = ""         # method name for personal_rune, etc.
 
 
 class InterpretResponse(BaseModel):
@@ -80,10 +81,12 @@ DAILY_PROMPT = """你是北欧如尼符文的文化研究者，精通 Elder Futh
 4. 如果逆位，语气是温和的警示而非恐吓
 5. 纯文本，不用 markdown
 
-请直接输出解读内容："""
+请直接输出解读内容：
 6. 避免使用"命运""注定""预言""能量场""宇宙能量""魔法""神力"等词汇
 
-请直接输出内容："""
+请直接输出内容：
+
+"""
 
 DIVINATION_PROMPT = """你是北欧如尼符文的文化研究者。请为一次符文探索中的单枚符文撰写针对性解读。
 
@@ -100,7 +103,26 @@ DIVINATION_PROMPT = """你是北欧如尼符文的文化研究者。请为一次
 4. 纯文本，不用 markdown
 5. 避免使用"命运""注定""预言""能量""魔法""神力""占卜"等词汇
 
-请直接输出解读内容："""
+请直接输出解读内容：
+
+"""
+PERSONAL_RUNE_PROMPT = """你是北欧如尼符文的文化研究者。用户通过{method}找到了自己的代表符文——一枚与ta灵魂纹路天然呼应的符文。请为ta撰写一段深度的个人符文解读。
+
+符文：{rune_name} ({name_en}) {symbol}
+关键词：{keywords}
+元素：{element}  守护神：{deity}
+
+要求：
+1. 220字左右，语言温暖深邃，有洞察力
+2. 说明这枚符文与用户性格/人生轨迹的深层关联——它为什么是"ta的符文"
+3. 给出2-3条具体的人生建议，把这枚符文的力量融入日常生活
+4. 语调如同一位睿智的长者在对你说关于你自己的真相
+5. 纯文本，不用 markdown
+6. 避免使用"命运""注定""预言""能量""魔法""神力""占卜"等词汇
+
+请直接输出解读内容：
+
+"""
 
 COMPREHENSIVE_PROMPT = """你是北欧如尼符文的文化研究者。以下是用户一次完整的符文探索结果，请给出综合分析与建议。
 
@@ -112,12 +134,14 @@ COMPREHENSIVE_PROMPT = """你是北欧如尼符文的文化研究者。以下是
 要求：
 1. 200字左右
 2. 先简要总结各符文之间的关联与呼应
-3. 再针对用户的问题给出2-3条具体可行的建议
+3. 再针对用户的问题给出具体可行的建议，用"1. ""2. ""3. "编号排列
 4. 语言温暖平实，有洞察力但不故弄玄虚
 5. 纯文本，不用 markdown
 6. 避免使用"命运""注定""预言""能量""魔法""神力""占卜"等词汇
 
-请直接输出综合解读："""
+请直接输出综合解读：
+
+"""
 
 
 # ─── API ─────────────────────────────────────────────
@@ -145,7 +169,24 @@ async def interpret(req: InterpretRequest):
     date_str = req.date_str or date.today().isoformat()
     keywords_str = "、".join(req.keywords) if req.keywords else "无特定"
 
-    if req.context.startswith("divination"):
+    if req.context == "personal_rune":
+        method_map = {
+            "birthday": "生日推算",
+            "name": "姓名推算",
+            "intuition": "直觉选择",
+            "zodiac": "星象对应",
+        }
+        method_name = method_map.get(req.extra, "神秘感应")
+        prompt = PERSONAL_RUNE_PROMPT.format(
+            method=method_name,
+            rune_name=req.rune_name,
+            name_en=req.name_en,
+            symbol=req.symbol,
+            keywords=keywords_str,
+            element=req.element,
+            deity=req.deity,
+        )
+    elif req.context.startswith("divination"):
         positions = {
             # 三符文阵
             "divination_past": "过去（根源与影响）",
@@ -192,7 +233,7 @@ async def interpret(req: InterpretRequest):
             "divination_self_view": "当事人对障碍的观点",
             "divination_other_view": "对方对障碍的观点",
             "divination_final_outcome": "最终结果",
-            "divination_divine_view": "神性观点（底牌）",
+            "divination_divine_view": "深层启示（底牌）",
         }
         position = positions.get(req.context, "未知位置")
         prompt = DIVINATION_PROMPT.format(
