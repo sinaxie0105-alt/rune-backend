@@ -67,6 +67,25 @@ class ComprehensiveResponse(BaseModel):
     model: str
 
 
+class FollowupRequest(BaseModel):
+    context: str = "daily"          # daily | divination | personal_rune
+    previous_interpretation: str = ""
+    user_followup: str = ""
+    rune_name: str = ""
+    name_en: str = ""
+    symbol: str = ""
+    is_reversed: bool = False
+    keywords: list[str] = []
+    element: str = ""
+    deity: str = ""
+    description: str = ""
+
+
+class FollowupResponse(BaseModel):
+    followup: str
+    model: str
+
+
 # ─── Prompt 模板 ─────────────────────────────────────
 
 DAILY_PROMPT = """你是北欧如尼符文的资深研究者，精通 Elder Futhark 24 符文的象征体系、北欧神话背景与心理学解读。你的任务是让用户通过符文看见自己——不是告诉他们"今天会怎样"，而是帮他们在当下找到锚点。
@@ -214,6 +233,34 @@ COMPREHENSIVE_PROMPT = """你是北欧如尼符文研究的资深实践者。以
 6. 可以使用：提示、智慧、传统、象征、北欧文化、古老智慧、视角、格局、呼应。
 
 请直接输出综合解读：
+"""
+
+
+FOLLOWUP_PROMPT = """你是北欧如尼符文的资深研究者。用户已经收到了一枚符文的解读，现在ta想追问更深的细节。你要基于已经给出的解读继续深入，而不是重复。
+
+原始背景：
+符文：{rune_name} ({name_en}) {symbol}
+正逆位：{orientation}
+关键词：{keywords}
+元素：{element}  守护神：{deity}
+符文背景：{description}
+
+用户已收到的解读：
+「{previous}」
+
+用户追问：
+「{followup}」
+
+写作要求：
+1. 直接回应用户的追问，不要重复已说过的内容。
+2. 要在之前解读的基础上深入一层，而不是换一个话题。
+3. 如果追问涉及具体领域（工作/感情/健康），给出针对该领域的洞察。
+4. 字数120-200字。
+5. 语言风格：像一位耐心且洞察力极强的导师，在第一次回答之后被问到了更深的问题——你不但不介意，反而欣赏这种深度。
+6. 纯文本，不用markdown。
+7. 绝对不能出现的词：命运、注定、预言、气息、魔法、神力、占卜、许愿、能量场、宇宙能量。
+
+请直接输出回答：
 """
 
 
@@ -429,6 +476,63 @@ async def comprehensive(req: ComprehensiveRequest):
 
         return ComprehensiveResponse(
             comprehensive=content,
+            model=DEEPSEEK_MODEL,
+        )
+
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="DeepSeek API 超时")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/followup", response_model=FollowupResponse)
+async def followup(req: FollowupRequest):
+    if not DEEPSEEK_API_KEY or DEEPSEEK_API_KEY == "***":
+        raise HTTPException(status_code=503, detail="DeepSeek API Key 未配置")
+
+    orientation = "逆位" if req.is_reversed else "正位"
+    keywords_str = "、".join(req.keywords) if req.keywords else "无特定"
+
+    prompt = FOLLOWUP_PROMPT.format(
+        rune_name=req.rune_name,
+        name_en=req.name_en,
+        symbol=req.symbol,
+        orientation=orientation,
+        keywords=keywords_str,
+        element=req.element,
+        deity=req.deity,
+        description=req.description or "",
+        previous=req.previous_interpretation,
+        followup=req.user_followup,
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{DEEPSEEK_BASE_URL}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": DEEPSEEK_MODEL,
+                    "messages": [
+                        {"role": "system", "content": "你是北欧如尼符文研究者。用户已经收到解读，现在追问细节。你的回答要更深入、更具体，不重复已说过的内容。"},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": DEEPSEEK_TEMPERATURE,
+                    "max_tokens": 400,
+                },
+            )
+
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"DeepSeek API 错误: {resp.text[:200]}")
+
+        data = resp.json()
+        content = data["choices"][0]["message"]["content"].strip()
+
+        return FollowupResponse(
+            followup=content,
             model=DEEPSEEK_MODEL,
         )
 
