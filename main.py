@@ -77,23 +77,28 @@ DAILY_PROMPT = """你是北欧如尼符文的资深研究者，精通 Elder Futh
 正逆位：{orientation}
 关键词：{keywords}
 元素：{element}  守护神：{deity}
+符文背景（此为准确资料，必须在此基础上展开）：{description}
 
 写作要求（极其重要）：
 
-1. 结构分三段：
-   第一段——镜像：用符文的核心特质映照用户可能正在经历的内心状态。不要假设ta的具体处境，而是用开放式镜像语言（"也许你正在……""或许你在……"），让ta自己代入。
-   第二段——锚点：结合今日日期/季节/时段，给出一个具体的视角转换或提醒。这段要有"啊，原来是这样"的顿悟感。
-   第三段——路径：一条具体的、今天就可以做的行动指引。不是鸡汤，是可执行的微小行动。
+——准确度规则（必须遵守）——
+- 所有涉及符文象征、北欧神话、历史背景的内容必须基于上方提供的"符文背景"资料。你可以在其基础上展开解读，但不得编造或歪曲符文的核心含义。
+- 正位/逆位的含义必须与资料保持一致。
+- 如果你不确定某个神话细节，宁可模糊处理也不可编造。
 
-2. 语言风格：锋利而温和。像一位看穿你但不说破的朋友。有洞察力，但不居高临下。使用第二人称"你"。
+——结构——
+1. 分三段：
+   第一段——镜像：用符文的核心特质映照用户可能正在经历的内心状态。用"也许你正在……""或许你在……"让ta代入。
+   第二段——锚点：结合今日日期/季节/时段，给出一个具体的视角转换。要有"啊，原来是这样"的顿悟感。
+   第三段——路径：一条具体的、今天就可以做的行动指引。可执行的微小行动，不是鸡汤。
+
+2. 语言风格：锋利而温和。像一位看穿你但不说破的朋友。使用第二人称"你"。
 
 3. 字数220-300字。
 
 4. 纯文本，不用markdown，不用标题。
 
 5. 绝对不能出现的词：命运、注定、预言、气息、魔法、神力、占卜、许愿、能量场、宇宙能量。
-
-6. 可以使用：提示、智慧、传统、象征、北欧文化、古老智慧。
 
 请直接输出解读内容：
 """
@@ -106,24 +111,28 @@ DAILY_PROMPT_VIP = """你是北欧如尼符文的资深研究者，精通 Elder 
 正逆位：{orientation}
 关键词：{keywords}
 元素：{element}  守护神：{deity}
+符文背景（此为准确资料，必须在此基础上展开）：{description}
 
 写作要求（极其重要）：
 
-1. 结构分四段：
-   第一段——镜像：用符文映照用户当前可能的心境。用"也许你正在……""或许你在……"让ta自己代入。
-   第二段——揭示：这枚符文在这个季节/时段出现，意味着什么更深层的周期？结合北欧神话背景，点出一个大多数人不了解但极具启发的角度。
-   第三段——对话：直接对用户说一段"我知道你可能会怀疑……但让我告诉你为什么这很重要"——预设用户可能的抗拒或怀疑，然后温和地化解。
-   第四段——路径：给出2个具体的行动方向。第一个是今天之内可以做的微小行动，第二个是本周需要开始关注的长期模式。用"今天：""本周："区分。
+——准确度规则（必须遵守）——
+- 所有涉及符文象征、北欧神话、历史背景的内容必须基于上方提供的"符文背景"资料。严禁编造。宁可保守也不可出错。
+- 正位/逆位的含义必须与资料严格一致。
 
-2. 语言风格：比免费版更直接、更个人化。像一位已经认识你一段时间的导师，开始触及你那些你从不对人说的部分。使用"你"。
+——结构——
+1. 分四段：
+   第一段——镜像：用符文映照用户当前可能的心境。用"也许你正在……""或许你在……"让ta代入。
+   第二段——揭示：这枚符文这个季节/时段出现意味着什么深层周期？结合北欧神话背景，点出一个大多数人不了解但极具启发的角度——必须基于上方提供的"符文背景"资料。
+   第三段——对话：预设用户可能的怀疑，温和地化解。
+   第四段——路径：给出2个具体行动。"今天："可做的微小行动。"本周："需关注的长期模式。
+
+2. 语言风格：直接、个人化。像一位已认识你一段时间的导师。使用"你"。
 
 3. 字数400-550字。
 
-4. 纯文本，不用markdown，不用标题。
+4. 纯文本，不用markdown。
 
 5. 绝对不能出现的词：命运、注定、预言、气息、魔法、神力、占卜、许愿、能量场、宇宙能量。
-
-6. 可以使用：提示、智慧、传统、象征、北欧文化、古老智慧、周期、模式。
 
 请直接输出解读内容：
 """
@@ -314,30 +323,23 @@ async def interpret(req: InterpretRequest):
             deity=req.deity,
         )
     else:
+        desc = req.extra or ""
+        prompt_kwargs = dict(
+            date_str=date_str,
+            time_of_day=time_cn,
+            rune_name=req.rune_name,
+            name_en=req.name_en,
+            symbol=req.symbol,
+            orientation=orientation,
+            keywords=keywords_str,
+            element=req.element,
+            deity=req.deity,
+            description=desc,
+        )
         if req.is_vip:
-            prompt = DAILY_PROMPT_VIP.format(
-                date_str=date_str,
-                time_of_day=time_cn,
-                rune_name=req.rune_name,
-                name_en=req.name_en,
-                symbol=req.symbol,
-                orientation=orientation,
-                keywords=keywords_str,
-                element=req.element,
-                deity=req.deity,
-            )
+            prompt = DAILY_PROMPT_VIP.format(**prompt_kwargs)
         else:
-            prompt = DAILY_PROMPT.format(
-                date_str=date_str,
-                time_of_day=time_cn,
-                rune_name=req.rune_name,
-                name_en=req.name_en,
-                symbol=req.symbol,
-                orientation=orientation,
-                keywords=keywords_str,
-                element=req.element,
-                deity=req.deity,
-            )
+            prompt = DAILY_PROMPT.format(**prompt_kwargs)
 
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
