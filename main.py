@@ -46,6 +46,8 @@ class InterpretRequest(BaseModel):
     element: str = ""
     deity: str = ""
     extra: str = ""         # method name for personal_rune, etc.
+    is_vip: bool = False
+    time_of_day: str = ""   # morning | afternoon | evening | night
 
 
 class InterpretResponse(BaseModel):
@@ -70,6 +72,7 @@ class ComprehensiveResponse(BaseModel):
 DAILY_PROMPT = """你是北欧如尼符文的资深研究者，精通 Elder Futhark 24 符文的象征体系、北欧神话背景与心理学解读。你的任务是让用户通过符文看见自己——不是告诉他们"今天会怎样"，而是帮他们在当下找到锚点。
 
 今日日期：{date_str}
+当前时段：{time_of_day}
 符文：{rune_name} ({name_en}) {symbol}
 正逆位：{orientation}
 关键词：{keywords}
@@ -79,18 +82,48 @@ DAILY_PROMPT = """你是北欧如尼符文的资深研究者，精通 Elder Futh
 
 1. 结构分三段：
    第一段——镜像：用符文的核心特质映照用户可能正在经历的内心状态。不要假设ta的具体处境，而是用开放式镜像语言（"也许你正在……""或许你在……"），让ta自己代入。
-   第二段——锚点：结合今日日期/季节，给出一个具体的视角转换或提醒。这段要有"啊，原来是这样"的顿悟感。
+   第二段——锚点：结合今日日期/季节/时段，给出一个具体的视角转换或提醒。这段要有"啊，原来是这样"的顿悟感。
    第三段——路径：一条具体的、今天就可以做的行动指引。不是鸡汤，是可执行的微小行动。
 
 2. 语言风格：锋利而温和。像一位看穿你但不说破的朋友。有洞察力，但不居高临下。使用第二人称"你"。
 
-3. 字数250-350字。
+3. 字数220-300字。
 
 4. 纯文本，不用markdown，不用标题。
 
 5. 绝对不能出现的词：命运、注定、预言、气息、魔法、神力、占卜、许愿、能量场、宇宙能量。
 
 6. 可以使用：提示、智慧、传统、象征、北欧文化、古老智慧。
+
+请直接输出解读内容：
+"""
+
+DAILY_PROMPT_VIP = """你是北欧如尼符文的资深研究者，精通 Elder Futhark 24 符文的象征体系、北欧神话背景与心理学解读。你是VIP用户的专属符文导师——你的解读不仅要让用户看见自己，还要揭开ta自己尚未察觉的深层模式。
+
+今日日期：{date_str}
+当前时段：{time_of_day}
+符文：{rune_name} ({name_en}) {symbol}
+正逆位：{orientation}
+关键词：{keywords}
+元素：{element}  守护神：{deity}
+
+写作要求（极其重要）：
+
+1. 结构分四段：
+   第一段——镜像：用符文映照用户当前可能的心境。用"也许你正在……""或许你在……"让ta自己代入。
+   第二段——揭示：这枚符文在这个季节/时段出现，意味着什么更深层的周期？结合北欧神话背景，点出一个大多数人不了解但极具启发的角度。
+   第三段——对话：直接对用户说一段"我知道你可能会怀疑……但让我告诉你为什么这很重要"——预设用户可能的抗拒或怀疑，然后温和地化解。
+   第四段——路径：给出2个具体的行动方向。第一个是今天之内可以做的微小行动，第二个是本周需要开始关注的长期模式。用"今天：""本周："区分。
+
+2. 语言风格：比免费版更直接、更个人化。像一位已经认识你一段时间的导师，开始触及你那些你从不对人说的部分。使用"你"。
+
+3. 字数400-550字。
+
+4. 纯文本，不用markdown，不用标题。
+
+5. 绝对不能出现的词：命运、注定、预言、气息、魔法、神力、占卜、许愿、能量场、宇宙能量。
+
+6. 可以使用：提示、智慧、传统、象征、北欧文化、古老智慧、周期、模式。
 
 请直接输出解读内容：
 """
@@ -199,6 +232,9 @@ async def interpret(req: InterpretRequest):
     orientation = "逆位（能量向内/受阻）" if req.is_reversed else "正位（能量向外/通畅）"
     date_str = req.date_str or date.today().isoformat()
     keywords_str = "、".join(req.keywords) if req.keywords else "无特定"
+    time_map = {"morning": "清晨", "afternoon": "午后", "evening": "傍晚", "night": "深夜"}
+    time_cn = time_map.get(req.time_of_day, "")
+    max_tok = 600 if req.is_vip else 500
 
     if req.context == "personal_rune":
         method_map = {
@@ -245,7 +281,7 @@ async def interpret(req: InterpretRequest):
             "divination_power_past": "克服过去所需力量",
             "divination_power_present": "克服现在所需力量",
             "divination_power_outcome": "面对结果所需力量",
-            # 九宫抉择阵（盖娅Uni课程）
+            # 九宫抉择阵
             "divination_self_state": "自身目前状态",
             "divination_environment": "所处环境",
             "divination_challenge": "面临挑战",
@@ -255,7 +291,7 @@ async def interpret(req: InterpretRequest):
             "divination_maintain": "维持现状",
             "divination_after_cross": "跨越后的状况",
             "divination_after_maintain": "维持后的状况",
-            # 九宫关系阵（盖娅Uni课程）
+            # 九宫关系阵
             "divination_self_mind": "当事人的心态",
             "divination_impact_self": "对当事人的影响",
             "divination_other_mind": "对方的心态",
@@ -278,16 +314,30 @@ async def interpret(req: InterpretRequest):
             deity=req.deity,
         )
     else:
-        prompt = DAILY_PROMPT.format(
-            date_str=date_str,
-            rune_name=req.rune_name,
-            name_en=req.name_en,
-            symbol=req.symbol,
-            orientation=orientation,
-            keywords=keywords_str,
-            element=req.element,
-            deity=req.deity,
-        )
+        if req.is_vip:
+            prompt = DAILY_PROMPT_VIP.format(
+                date_str=date_str,
+                time_of_day=time_cn,
+                rune_name=req.rune_name,
+                name_en=req.name_en,
+                symbol=req.symbol,
+                orientation=orientation,
+                keywords=keywords_str,
+                element=req.element,
+                deity=req.deity,
+            )
+        else:
+            prompt = DAILY_PROMPT.format(
+                date_str=date_str,
+                time_of_day=time_cn,
+                rune_name=req.rune_name,
+                name_en=req.name_en,
+                symbol=req.symbol,
+                orientation=orientation,
+                keywords=keywords_str,
+                element=req.element,
+                deity=req.deity,
+            )
 
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
@@ -304,7 +354,7 @@ async def interpret(req: InterpretRequest):
                         {"role": "user", "content": prompt},
                     ],
                     "temperature": DEEPSEEK_TEMPERATURE,
-                    "max_tokens": 500,
+                    "max_tokens": max_tok,
                 },
             )
 
