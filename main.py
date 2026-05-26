@@ -2,9 +2,10 @@
 如尼符文 AI 解读后端
 FastAPI + DeepSeek
 """
-import os
+import os, tempfile, asyncio, shutil, uuid
 from datetime import date
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -18,6 +19,19 @@ app = FastAPI(title="Rune AI Backend", version="0.1.0")
 
 # 静态壁纸文件
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+# 显式静态路由（带缓存控制，解决Railway边缘缓存问题）
+@app.get("/static/{filepath:path}")
+async def serve_static(filepath: str):
+    full_path = os.path.join("static", filepath)
+    if not os.path.isfile(full_path):
+        raise HTTPException(status_code=404)
+    import mimetypes
+    media_type, _ = mimetypes.guess_type(filepath)
+    return FileResponse(full_path, media_type=media_type,
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -84,6 +98,15 @@ class FollowupRequest(BaseModel):
 class FollowupResponse(BaseModel):
     followup: str
     model: str
+
+
+class TTSRequest(BaseModel):
+    text: str
+    voice: str = "en-GB-SoniaNeural"  # 默认英音
+
+class TTSResponse(BaseModel):
+    audio_url: str
+    duration: float
 
 
 # ─── Prompt 模板 ─────────────────────────────────────
@@ -218,7 +241,7 @@ COMPREHENSIVE_PROMPT = """你是北欧如尼符文研究的资深实践者。以
 
 写作要求：
 
-1. 结构分两段：
+1. 结构分两段（不要在文中写"第一段""第二段"）：
    第一段——串联：不要重复每个位置说了什么，而是找出它们之间的张力或呼应——哪些位置在相互印证？哪些在相互矛盾？（矛盾往往才是真正的答案所在）用一句有力的话总结整体格局。
    第二段——回答：直接回应用户的问题。如果是是非题，给出倾向并解释为什么。如果是选择题，分析两条路径的本质差异。如果是开放式问题，给出3个渐进式的行动方向。用"1. 2. 3."编号。
 
@@ -538,6 +561,41 @@ async def followup(req: FollowupRequest):
 
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="DeepSeek API 超时")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/tts", response_model=TTSResponse)
+async def text_to_speech(req: TTSRequest):
+    """将文本转为语音，返回音频URL"""
+    if not req.text.strip():
+        raise HTTPException(status_code=400, detail="文本不能为空")
+
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+            tmp_path = tmp.name
+
+        cmd = f'edge-tts --voice {req.voice} --text "{req.text}" --write-media {tmp_path}'
+        proc = await asyncio.create_subprocess_shell(
+            cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        await proc.communicate()
+
+        if proc.returncode != 0:
+            raise HTTPException(status_code=500, detail="TTS 生成失败")
+
+        size = os.path.getsize(tmp_path)
+        duration = max(0.5, size / 16000)  # 估算时长
+
+        # 移动到 static 目录
+        import shutil, uuid
+        filename = f"tts_{uuid.uuid4().hex[:8]}.mp3"
+        dest = f"static/{filename}"
+        shutil.move(tmp_path, dest)
+
+        base_url = os.getenv("BASE_URL", "https://rune-backend-production-544f.up.railway.app")
+        return TTSResponse(audio_url=f"{base_url}/static/{filename}", duration=round(duration, 1))
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
