@@ -395,6 +395,9 @@ async def interpret(req: InterpretRequest):
     elif req.context == 'dream':
         # 捕梦解梦：直接使用extra中的prompt
         prompt = req.extra or '对用户的梦境进行符文解读。'
+    elif req.context == 'festival':
+        # 节日深度解读：直接使用extra中的prompt
+        prompt = req.extra or '对这个北欧节日进行解读。'
     else:
         desc = req.extra or ""
         prompt_kwargs = dict(
