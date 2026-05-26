@@ -45,6 +45,27 @@ DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1"
 DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
 DEEPSEEK_TEMPERATURE = float(os.getenv("DEEPSEEK_TEMPERATURE", "0.85"))
 
+# ─── 内容过滤 ────────────────────────────────────────
+SENSITIVE_WORDS = ["自杀", "自残", "跳楼", "吸毒", "赌博", "诈骗", "杀人", "放火", "恐怖"]
+def sanitize(text: str) -> str:
+    for w in SENSITIVE_WORDS:
+        text = text.replace(w, "**")
+    return text
+
+# ─── 简易限流 ────────────────────────────────────────
+import time
+RATE_LIMIT = {"window": 60, "max": 30, "counters": {}}
+def check_rate_limit(key: str = "global") -> bool:
+    now = time.time()
+    window_start = now - RATE_LIMIT["window"]
+    # 清理过期
+    RATE_LIMIT["counters"] = {k: v for k, v in RATE_LIMIT["counters"].items() if v > window_start}
+    hits = [t for t in RATE_LIMIT["counters"].values() if t > window_start]
+    if len(hits) >= RATE_LIMIT["max"]:
+        return False
+    RATE_LIMIT["counters"][key + str(now)] = now  # unique-ish key
+    return True
+
 
 # ─── 数据模型 ────────────────────────────────────────
 
@@ -305,8 +326,10 @@ def health():
 
 @app.post("/api/interpret", response_model=InterpretResponse)
 async def interpret(req: InterpretRequest):
-    if not DEEPSEEK_API_KEY or DEEPSEEK_API_KEY == "sk-your-key-here":
+    if not DEEPSEEK_API_KEY or DEEPSEEK_API_KEY == "***":
         raise HTTPException(status_code=503, detail="DeepSeek API Key 未配置")
+    if not check_rate_limit():
+        raise HTTPException(status_code=429, detail="请求太频繁，请稍后再试")
 
     orientation = "逆位（能量向内/受阻）" if req.is_reversed else "正位（能量向外/通畅）"
     date_str = req.date_str or date.today().isoformat()
@@ -443,7 +466,7 @@ async def interpret(req: InterpretRequest):
         content = data["choices"][0]["message"]["content"].strip()
 
         return InterpretResponse(
-            interpretation=content,
+            interpretation=sanitize(content),
             rune_name=req.rune_name,
             symbol=req.symbol,
             is_reversed=req.is_reversed,
@@ -461,6 +484,8 @@ async def interpret(req: InterpretRequest):
 async def comprehensive(req: ComprehensiveRequest):
     if not DEEPSEEK_API_KEY or DEEPSEEK_API_KEY == "***":
         raise HTTPException(status_code=503, detail="DeepSeek API Key 未配置")
+    if not check_rate_limit():
+        raise HTTPException(status_code=429, detail="请求太频繁，请稍后再试")
 
     # Build spread text
     spread_lines = []
@@ -504,7 +529,7 @@ async def comprehensive(req: ComprehensiveRequest):
         content = data["choices"][0]["message"]["content"].strip()
 
         return ComprehensiveResponse(
-            comprehensive=content,
+            comprehensive=sanitize(content),
             model=DEEPSEEK_MODEL,
         )
 
