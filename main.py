@@ -320,8 +320,17 @@ def health():
     return {
         "status": "ok",
         "model": DEEPSEEK_MODEL,
-        "key_configured": bool(DEEPSEEK_API_KEY and DEEPSEEK_API_KEY != "sk-your-key-here"),
+        "key_configured": bool(DEEPSEEK_API_KEY and DEEPSEEK_API_KEY != "***"),
     }
+
+@app.get("/debug/static")
+def debug_static():
+    import os
+    files = []
+    for root, dirs, fnames in os.walk("static"):
+        for fn in fnames:
+            files.append(os.path.join(root, fn))
+    return {"files": files[:50], "cwd": os.getcwd(), "static_exists": os.path.isdir("static")}
 
 
 @app.post("/api/interpret", response_model=InterpretResponse)
