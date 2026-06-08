@@ -18,19 +18,7 @@ load_dotenv()
 app = FastAPI(title="Rune AI Backend", version="0.1.0")
 
 # 静态壁纸文件
-app.mount("/static", StaticFiles(directory="static"), name="static")
-
-
-# 显式静态路由（带缓存控制，解决Railway边缘缓存问题）
-@app.get("/static/{filepath:path}")
-async def serve_static(filepath: str):
-    full_path = os.path.join("static", filepath)
-    if not os.path.isfile(full_path):
-        raise HTTPException(status_code=404)
-    import mimetypes
-    media_type, _ = mimetypes.guess_type(filepath)
-    return FileResponse(full_path, media_type=media_type,
-                        headers={"Cache-Control": "no-cache, must-revalidate"})
+app.mount("/static", StaticFiles(directory="static", check_dir=False), name="static")
 
 
 app.add_middleware(
